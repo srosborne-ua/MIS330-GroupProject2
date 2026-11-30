@@ -3,11 +3,15 @@
 Run after data_visualization.py. The findings text below is written by hand;
 update it if the query results change.
 
-Slide style: white background, dark text, minimal decoration. Crimson marks the
-pipeline stage each slide covers, plus two small accents: a thin band along the
-top edge of every slide and a short bar above the cover title.
+Slide style: white background, dark text, light Pokemon touches. Crimson marks
+meaning (the pipeline stage each slide covers). Pokemon yellow is the decoration:
+a thin band along the top edge of every slide, a short bar above the cover title,
+and a soft circle behind Pikachu on the cover. A few slides show official artwork
+of a Pokemon from our data that ties to the slide (e.g. Squirtle on the Water answer).
 """
+import json
 from pathlib import Path
+import requests
 from pptx import Presentation
 from pptx.util import Inches, Pt
 from pptx.dml.color import RGBColor
@@ -19,6 +23,8 @@ from docx.shared import Inches as DI, Pt as DP
 ROOT = Path(__file__).parent
 CH = ROOT / "charts"
 ACC = RGBColor(0x9E, 0x1B, 0x32)
+YELLOW = RGBColor(0xFF, 0xCB, 0x05)
+PALE_YELLOW = RGBColor(0xFF, 0xF4, 0xC7)
 DARK = RGBColor(0x22, 0x22, 0x22)
 MID = RGBColor(0x55, 0x55, 0x55)
 LIGHT = RGBColor(0xAA, 0xAA, 0xAA)
@@ -120,20 +126,41 @@ def write(s, l, t, w, h, paras):
     return box
 
 
-def bar(s, l, t, w, h):
-    """Solid crimson rectangle with no outline (used for the small decorative accents)."""
-    r = s.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(l), Inches(t), Inches(w), Inches(h))
+def bar(s, l, t, w, h, color=YELLOW, shape=MSO_SHAPE.RECTANGLE):
+    """Solid shape with no outline (used for the small decorative accents)."""
+    r = s.shapes.add_shape(shape, Inches(l), Inches(t), Inches(w), Inches(h))
     r.fill.solid()
-    r.fill.fore_color.rgb = ACC
+    r.fill.fore_color.rgb = color
     r.line.fill.background()
     r.shadow.inherit = False
     return r
 
 
+ART = ROOT / "data" / "cache" / "art"
+
+
+def art(pokemon_id):
+    """Official artwork for one Pokemon, downloaded once from the sprite URL in its cached API response."""
+    path = ART / f"{pokemon_id}.png"
+    if not path.exists():
+        record = json.loads((ROOT / "data" / "cache" / f"pokemon_{pokemon_id}.json").read_text())
+        url = record["sprites"]["other"]["official-artwork"]["front_default"]
+        resp = requests.get(url, timeout=30)
+        resp.raise_for_status()
+        ART.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(resp.content)
+    return path
+
+
+def pic(s, pokemon_id, l, t, h):
+    """Place a Pokemon's artwork (square, transparent background) with its top-left corner at (l, t)."""
+    return s.shapes.add_picture(str(art(pokemon_id)), Inches(l), Inches(t), height=Inches(h))
+
+
 def blank_slide():
-    """Every slide starts with a thin crimson band along the top edge."""
+    """Every slide starts with a thin yellow band along the top edge."""
     s = prs.slides.add_slide(blank)
-    bar(s, 0, 0, 13.333, 0.08)
+    bar(s, 0, 0, 13.333, 0.1)
     return s
 
 
@@ -181,8 +208,10 @@ def bullets(items, size=20, after=10):
 
 # 1. Title
 s = blank_slide()
-bar(s, 0.9, 2.0, 1.3, 0.08)
-write(s, 0.8, 2.2, 11.7, 3, [
+bar(s, 0.9, 2.0, 1.3, 0.1)
+bar(s, 8.4, 1.45, 4.3, 4.3, color=PALE_YELLOW, shape=MSO_SHAPE.OVAL)
+pic(s, 25, 8.75, 1.8, 3.6)  # Pikachu
+write(s, 0.8, 2.2, 7.4, 3, [
     P(("Pokemon Data Pipeline", "b"), size=44, after=6),
     P("MIS 330 Group Project 2", size=24, after=30),
     P("Team members: [add names]", size=20, after=6),
@@ -211,7 +240,9 @@ paras(s, [
      "that the API provides."),
     ("Purpose:", "Our goal was to build a complete data pipeline, from raw API responses to a normalized database, "
      "and then use SQL to answer five questions about Pokemon types, abilities, and strength."),
-], size=21, after=18)
+], size=21, after=18, height=3.9)
+for i, pid in enumerate([1, 4, 7]):  # Bulbasaur, Charmander, Squirtle (#1, #4, #7 in our data)
+    pic(s, pid, 7.4 + i * 1.85, 5.35, 1.75)
 
 # 3. Questions
 s = new("Our five questions", notes=(
@@ -287,6 +318,7 @@ write(s, 7.0, 1.6, 5.9, 5.4, [
     P(("1, poison, 2", "mono"), size=12, after=24),
     P(("Pokemon #1 (Bulbasaur) is Grass/Poison.", "mid"), size=15),
 ])
+pic(s, 1, 7.0, 4.85, 1.8)  # Bulbasaur, the example above
 
 # 7. Cleanse (1 of 2)
 s = new("Step 2, Cleanse: fixing the raw data", stage=["Cleanse"], notes=(
@@ -423,11 +455,34 @@ paras(s, [
     "every chart comes from exactly the SQL shown on its slide.",
 ], size=17, after=10)
 
-# 14-18. One slide per question
+# 14. Visualize: how the charts are made (details in CHARTS.md)
+s = new("Step 5, Visualize: how the charts are made", stage=["Visualize"], notes=(
+    "Every chart on the next five slides comes from this one function. Point out that the charts are "
+    "generated, not drawn by hand, so rerunning the pipeline updates them."))
+paras(s, [
+    "data_visualization.py doesn't write any SQL of its own. It calls run_all() from data_analysis.py, which runs "
+    "each of the five queries against pokemon.db with pandas and returns each result as a DataFrame.",
+    "A single function, bar(), turns each DataFrame into a matplotlib bar chart. Each bar is one row of the query "
+    "result, so a chart shows exactly what its query returned, in the same order.",
+    "We used bar charts because every question compares one number across categories. Q3 is horizontal so the "
+    "Pokemon names are easy to read, with the rows reversed so the strongest Pokemon is at the top. The other "
+    "charts are vertical, with their labels rotated 45 degrees so they don't overlap.",
+    "All five charts share one color and have no title, because the slide heading already states the question. "
+    "The axes show only whole numbers, and the top and right borders are removed to cut clutter.",
+    "Each chart is saved as a 150-dpi PNG in the charts folder, and build_documents.py inserts those files into "
+    "the report and these slides, so rerunning the pipeline updates every chart automatically.",
+], size=18, after=12)
+
+# 15-19. One slide per question
 from data_analysis import QUERIES
 SQLS = [" ".join(q.split()) for q in QUERIES.values()]
-for (title, img, answer, means, how, notes), sql in zip(SLIDE_QS, SQLS):
+# One Pokemon per question that fits its answer, checked against pokemon.db:
+# Squirtle is Water (Q1), Articuno is Ice (Q2), Mewtwo is the strongest (Q3),
+# Bulbasaur has Chlorophyll (Q4), Charizard is dual-type Fire/Flying (Q5).
+Q_ART = [7, 144, 150, 1, 6]
+for (title, img, answer, means, how, notes), sql, pid in zip(SLIDE_QS, SQLS, Q_ART):
     s = new(title, stage=["Query", "Visualize"], notes=notes)
+    pic(s, pid, 11.55, 0.2, 1.35)
     s.shapes.add_picture(str(CH / img), Inches(0.3), Inches(1.65), height=Inches(4.1))
     write(s, 7.3, 1.55, 5.65, 4.85, [
         P(("Answer", "b+mid"), size=14, after=2),
@@ -439,7 +494,7 @@ for (title, img, answer, means, how, notes), sql in zip(SLIDE_QS, SQLS):
     ])
     write(s, 0.6, 6.45, 12.1, 0.95, [P((sql, "mono+mid"), size=10, after=0)])
 
-# 19. Findings
+# 20. Findings
 s = new("Major findings", notes="Recap the five answers.")
 paras(s, [
     "Water is the most common type in our data, with 43 Pokemon, followed by Poison with 36 and Flying with 32.",
@@ -450,7 +505,7 @@ paras(s, [
     "Dual-type Pokemon average 406 total stats and single-type Pokemon average 395, a gap of less than 3%.",
 ], size=19, after=14)
 
-# 20. Limitations
+# 21. Limitations
 s = new("Limitations", notes="Close with what the data can't tell us, then thank the audience and take questions.")
 paras(s, [
     "We only collected the first 200 Pokemon by ID number, so our results may not hold for Pokemon beyond #200.",
